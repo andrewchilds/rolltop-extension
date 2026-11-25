@@ -180,7 +180,8 @@ const older = new Set(); // ids of the groups whose older tabs are being shown
 let editingTab = null; // id of the tab being renamed in its row or pinned tile
 let editingWs = null; // id of the workspace being renamed in the footer
 let menuTarget = null; // what this sidebar's open context menu was opened on
-const selected = new Set(); // ids of the tabs whose rows are selected, to group together
+const selected = new Set(); // ids of the tabs whose rows are selected, to group together; with
+// the current tab's row among them, or empty when that row is the only one
 const selectedGroups = new Set(); // ids of the groups whose rows are selected; never alongside tabs
 let anchor = null; // id of the tab or group a Shift-click selects from
 let listed = []; // the list's tab rows, top to bottom
@@ -220,6 +221,23 @@ function pick(set, ids, id, range, start = anchor) {
   }
   if (!set.delete(id)) set.add(id);
   anchor = id;
+}
+
+// A selection of tabs always holds the current tab, so Cmd- or Ctrl-click on
+// its row leaves it in.
+function pickTab(tabId, range) {
+  const ids = listed.map((r) => r.tabId);
+  const now = listed.find((r) => r.current)?.tabId;
+  if (range || tabId !== now) pick(selected, ids, tabId, range, ids.includes(anchor) ? anchor : now);
+  else selectedGroups.clear();
+  if (now != null) selected.add(now);
+  if (selected.size === 1 && selected.has(now)) selected.clear();
+}
+
+// Shown at once; the background's next snapshot confirms it.
+function toggleGroup(groupId) {
+  if (snap.groups[groupId]) snap.groups[groupId].collapsed = !snap.groups[groupId].collapsed;
+  send('toggleGroup', { groupId });
 }
 
 function clearSelection() {
@@ -399,6 +417,9 @@ function render() {
   for (const id of [...selectedGroups]) {
     if (!listedGroups.includes(id)) selectedGroups.delete(id);
   }
+  // Another tab shown by other means than its row starts the selection over.
+  const now = listed.find((r) => r.current);
+  if (selected.size && now && !selected.has(now.tabId)) clearSelection();
 
   $('browse').hidden = view.searching;
   $('results').hidden = !view.searching;
@@ -528,16 +549,21 @@ document.addEventListener('click', (event) => {
   // Any click closes the open menu; one on its own button does only that.
   const reopening = target && target === menuFor;
   hideMenu();
-  // A group's row, outside its arrow: selected like a tab's.
+  // A group's row, outside its arrow: a click selects the group alone and
+  // opens or closes it; with a modifier it is picked like a tab's.
   const groupRow = !target && snap && !event.target.closest('input')
     ? event.target.closest('#list .row.group[data-ctx-group] .row-main') : null;
   if (groupRow) {
+    const id = groupRow.parentNode.dataset.ctxGroup;
     if (event.metaKey || event.ctrlKey || event.shiftKey) {
-      pick(selectedGroups, listedGroups, groupRow.parentNode.dataset.ctxGroup, event.shiftKey);
-    } else if (selected.size || selectedGroups.size) {
+      pick(selectedGroups, listedGroups, id, event.shiftKey);
+    } else if (event.detail < 2) {
       clearSelection();
+      selectedGroups.add(id);
+      anchor = id;
+      toggleGroup(id);
     } else {
-      return;
+      return; // a double-click's second click: the row has to stay in the document
     }
     render();
     return;
@@ -556,7 +582,7 @@ document.addEventListener('click', (event) => {
     case 'deleteWorkspace': send('deleteWorkspace', { wsId: ws }); break;
     case 'activate':
       if (target.closest('#list') && (event.metaKey || event.ctrlKey || event.shiftKey)) {
-        pick(selected, listed.map((r) => r.tabId), tabId, event.shiftKey, anchor ?? listed.find((r) => r.current)?.tabId);
+        pickTab(tabId, event.shiftKey);
         break;
       }
       clearSelection();
@@ -564,11 +590,7 @@ document.addEventListener('click', (event) => {
       send('activate', { tabId });
       break;
     case 'closeTab': send('closeTab', { tabId }); break;
-    case 'toggleGroup':
-      // Shown at once; the background's next snapshot confirms it.
-      if (snap.groups[group]) snap.groups[group].collapsed = !snap.groups[group].collapsed;
-      send('toggleGroup', { groupId: group });
-      break;
+    case 'toggleGroup': toggleGroup(group); break;
     case 'toggleOlder':
       if (!older.delete(group)) older.add(group);
       break;
@@ -612,6 +634,7 @@ document.addEventListener('dblclick', (event) => {
   if (!main) return;
   const groupId = main.parentNode.dataset.ctxGroup;
   if (groupId && snap.groups[groupId]) {
+    toggleGroup(groupId); // back to how the first click found it
     editing = groupId;
     editingTab = null;
   } else if (main.dataset.tab) {
