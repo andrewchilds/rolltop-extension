@@ -1183,23 +1183,75 @@ export function createBackground({
       .sort((a, b) => a.index - b.index);
   }
 
-  // Files tabs in a new top-level group and returns its id. Tabs of another
-  // workspace than the first one's are left alone.
-  async function groupTabs(tabIds) {
+  // Moves group `g` of workspace `home` to the place `msg` names (see the
+  // moveGroup message).
+  async function moveGroup(home, g, msg) {
+    const target = msg.targetId != null ? home.groups[msg.targetId] : null;
+    const nearTab = msg.nearTabId != null ? byTab.get(msg.nearTabId) : null;
+    const into = msg.where === 'into';
+    let parentId = null;
+    if (nearTab) {
+      if (nearTab.ws !== home.id || !home.groups[nearTab.rec.groupId]) return;
+      parentId = nearTab.rec.groupId;
+    } else if (msg.targetId != null) {
+      if (!target || g === target) return;
+      parentId = into ? target.id : target.parentId || null;
+    } else if (!into) {
+      return;
+    }
+    if (!canNest(home.groups, g.id, parentId)) return;
+    const sibs = (childMap(home.groups).get(parentId) || []).filter((s) => s !== g);
+    // The tabs sharing the place it takes among its siblings, split into
+    // those that end up before it and those after.
+    let slot = sibs.length;
+    let split = 0;
+    let shown = [];
+    if (nearTab) {
+      slot = slotOf(sibs, nearTab.rec.order);
+      const near = await browser.tabs.get(msg.nearTabId);
+      shown = (await listedTabs(home, parentId, near.windowId)).map((t) => byTab.get(t.id).rec);
+      split = shown.indexOf(nearTab.rec) + (msg.after ? 1 : 0);
+    } else if (!into) {
+      slot = sibs.indexOf(target) + (msg.where === 'after' ? 1 : 0);
+    }
+    const sharing = parentId == null ? []
+      : home.tabs.filter((r) => r.groupId === parentId && slotOf(sibs, r.order) === slot);
+    const prev = sibs[slot - 1];
+    const next = sibs[slot];
+    g.order = prev && next ? (prev.order + next.order) / 2 : prev ? prev.order + 1 : next ? next.order - 1 : 1;
+    g.parentId = parentId;
+    for (const rec of sharing) {
+      // Tabs this window does not list (another window's, favorites) stay before it.
+      const at = shown.indexOf(rec);
+      const before = nearTab ? at < 0 || at < split : msg.where !== 'after';
+      setOrder(rec, before ? (prev ? prev.order : null) : g.order);
+    }
+    // At the top level it lands on its neighbour's side of the line;
+    // nested, it is on its parent's.
+    g.pinned = parentId == null && !!target && !!target.pinned;
+    if (parentId != null) expand(home, parentId);
+  }
+
+  // Files tabs in a new group and returns its id: a top-level one, or one
+  // under `parent` and then moved as `place` says (see moveGroup). Tabs of
+  // another workspace than the first one's are left alone.
+  async function groupTabs(tabIds, parent = null, place = null) {
     const picked = [...new Set(tabIds)].filter((id) => byTab.has(id));
     if (!picked.length) return null;
     const { ws } = byTab.get(picked[0]);
     const ids = picked.filter((id) => byTab.get(id).ws === ws);
     const own = space(ws);
     const res = applyPlan(own.groups, own.counters, {
-      newGroups: [{ ref: 'new', name: 'New group', label: 'Custom', parent: null }],
+      newGroups: [{ ref: 'new', name: 'New group', label: 'Custom', parent }],
       assignments: ids.map((tabId) => ({ tabId, group: 'new' })),
     }, new Set(ids), makeGroupId);
     const groupId = res.assign[ids[0]];
     if (!groupId) return null;
+    const fresh = !own.groups[groupId];
     own.groups = res.groups;
     own.counters = res.counters;
     own.groups[groupId].manual = true;
+    if (place && fresh) await moveGroup(own, own.groups[groupId], place);
     for (const id of ids) {
       const tab = await browser.tabs.get(id);
       file(id, groupId, hostOf(tab.url), true);
@@ -1327,54 +1379,9 @@ export function createBackground({
       // Drag and drop of a group: beside another group (`targetId`, `where`
       // before or after), last in one (`where` into; no `targetId` for the top
       // level), or beside a tab of the group it joins (`nearTabId`, `after`).
-      case 'moveGroup': {
-        if (!g) break;
-        const target = msg.targetId != null ? home.groups[msg.targetId] : null;
-        const nearTab = msg.nearTabId != null ? byTab.get(msg.nearTabId) : null;
-        const into = msg.where === 'into';
-        let parentId = null;
-        if (nearTab) {
-          if (nearTab.ws !== home.id || !home.groups[nearTab.rec.groupId]) break;
-          parentId = nearTab.rec.groupId;
-        } else if (msg.targetId != null) {
-          if (!target || g === target) break;
-          parentId = into ? target.id : target.parentId || null;
-        } else if (!into) {
-          break;
-        }
-        if (!canNest(home.groups, g.id, parentId)) break;
-        const sibs = (childMap(home.groups).get(parentId) || []).filter((s) => s !== g);
-        // The tabs sharing the place it takes among its siblings, split into
-        // those that end up before it and those after.
-        let slot = sibs.length;
-        let split = 0;
-        let shown = [];
-        if (nearTab) {
-          slot = slotOf(sibs, nearTab.rec.order);
-          const near = await browser.tabs.get(msg.nearTabId);
-          shown = (await listedTabs(home, parentId, near.windowId)).map((t) => byTab.get(t.id).rec);
-          split = shown.indexOf(nearTab.rec) + (msg.after ? 1 : 0);
-        } else if (!into) {
-          slot = sibs.indexOf(target) + (msg.where === 'after' ? 1 : 0);
-        }
-        const sharing = parentId == null ? []
-          : home.tabs.filter((r) => r.groupId === parentId && slotOf(sibs, r.order) === slot);
-        const prev = sibs[slot - 1];
-        const next = sibs[slot];
-        g.order = prev && next ? (prev.order + next.order) / 2 : prev ? prev.order + 1 : next ? next.order - 1 : 1;
-        g.parentId = parentId;
-        for (const rec of sharing) {
-          // Tabs this window does not list (another window's, favorites) stay before it.
-          const at = shown.indexOf(rec);
-          const before = nearTab ? at < 0 || at < split : msg.where !== 'after';
-          setOrder(rec, before ? (prev ? prev.order : null) : g.order);
-        }
-        // At the top level it lands on its neighbour's side of the line;
-        // nested, it is on its parent's.
-        g.pinned = parentId == null && !!target && !!target.pinned;
-        if (parentId != null) expand(home, parentId);
+      case 'moveGroup':
+        if (g) await moveGroup(home, g, msg);
         break;
-      }
       // Several groups dragged together: the first lands where a single group
       // would, and the rest follow it in the order given.
       case 'moveGroups': {
@@ -1388,9 +1395,15 @@ export function createBackground({
         }
         break;
       }
-      case 'newGroupForTab':
-        made = await groupTabs([msg.tabId]);
+      // The group takes the tab's place in the group the tab was in. Where
+      // that one is nested as deep as groups go, the new group follows it.
+      case 'newGroupForTab': {
+        const from = e && !e.rec.favorite ? space(e.ws).groups[e.rec.groupId] : null;
+        const deep = from && chain(space(e.ws).groups, from.id).length >= MAX_DEPTH;
+        made = await groupTabs([msg.tabId], from ? from.id : null, !from ? null
+          : deep ? { targetId: from.id, where: 'after' } : { nearTabId: msg.tabId, after: false });
         break;
+      }
       case 'groupTabs':
         made = await groupTabs(Array.isArray(msg.tabIds) ? msg.tabIds : []);
         break;
@@ -1521,14 +1534,31 @@ export function createBackground({
     return out;
   }
 
+  // The workspaces a tab, or else the group the menu was opened on, can be
+  // moved to: every one but its own.
+  function workspaceTargets(tabId) {
+    const from = tabId != null ? byTab.get(tabId)?.ws : homeOfGroup(menu.groupId)?.id;
+    return from ? spaces().filter((s) => s.id !== from).map((s) => ({ id: s.id, title: s.name })) : [];
+  }
+
   // `tabId` is the tab the browser says the menu was opened on, when it says so.
   async function menuClick(itemId, tabId = menu.tabId) {
     const { groupId, port } = menu;
+    const tell = (msg) => {
+      if (!port) return;
+      try { port.postMessage(msg); } catch { /* sidebar closed */ }
+    };
     const edit = (id) => {
-      if (!homeOfGroup(id) || !port) return;
-      try { port.postMessage({ type: 'editGroup', groupId: id }); } catch { /* sidebar closed */ }
+      if (homeOfGroup(id)) tell({ type: 'editGroup', groupId: id });
     };
     const id = String(itemId);
+    if (id === MENU.renameTab) return byTab.has(tabId) ? tell({ type: 'editTab', tabId }) : undefined;
+    if (id.startsWith(MENU.tabWsTo)) {
+      return handle({ type: 'moveTabToWorkspace', tabId, wsId: id.slice(MENU.tabWsTo.length) });
+    }
+    if (id.startsWith(MENU.groupWsTo)) {
+      return handle({ type: 'moveGroupToWorkspace', groupId, wsId: id.slice(MENU.groupWsTo.length) });
+    }
     if (id === MENU.archiveTab) return handle({ type: 'closeTab', tabId });
     if (id === MENU.moveNew) return edit(await handle({ type: 'newGroupForTab', tabId }));
     if (id === MENU.groupTabs) return edit(await handle({ type: 'groupTabs', tabIds: menu.tabIds }));
@@ -1715,7 +1745,7 @@ export function createBackground({
 
   const current = () => space(activeOf());
   return {
-    start, handle, snapshot, runClassify, tidy, searchArchive, moveTargets,
+    start, handle, snapshot, runClassify, tidy, searchArchive, moveTargets, workspaceTargets,
     exportWorkspace, importWorkspace, exportBackup, restoreBackup, listSnapshots, restoreSnapshot,
     flush,
     menuClick: (itemId, tabId) => menuClick(itemId, tabId).catch(reportError),

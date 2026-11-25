@@ -24,7 +24,6 @@
   --off: #8A909C;
   --hover: rgba(21, 23, 28, 0.08);
   --pin-bg: rgba(21, 23, 28, 0.04);
-  --pin-solid: color-mix(in srgb, #15171C 4%, var(--bg)); /* --pin-bg over --bg */
   --on-shadow: 0 0 0 1px rgba(21, 23, 28, 0.08), 0 1px 3px rgba(21, 23, 28, 0.08);
   --neutral-tint: #DDE0E6;
 }
@@ -41,7 +40,6 @@
     --off: #6B717D;
     --hover: rgba(255, 255, 255, 0.1);
     --pin-bg: rgba(255, 255, 255, 0.05);
-    --pin-solid: color-mix(in srgb, #FFFFFF 5%, var(--bg));
     --on-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 1px 3px rgba(0, 0, 0, 0.3);
     --neutral-tint: #3A3D46;
   }
@@ -164,19 +162,6 @@ nav {
   font-weight: 500;
 }
 .pin.current .pin-title { font-weight: 600; }
-/* The ellipsis covers the end of the title, on the tile's own color made
-   opaque, with a short fade before it. */
-.pin .act { --under: var(--pin-solid); position: absolute; top: 8px; right: 5px; background: var(--under); }
-.pin.current .act { --under: var(--card); }
-.pin .act::before {
-  content: '';
-  position: absolute;
-  inset: 0 100% 0 auto;
-  width: 10px;
-  background: linear-gradient(to right, transparent, var(--under));
-  pointer-events: none;
-}
-.pin .act:hover, .pin .act[aria-expanded="true"] { background: linear-gradient(var(--hover), var(--hover)), var(--under); }
 /* Alert count, on the corner of the favicon tile. */
 .pin .badge {
   position: absolute;
@@ -199,7 +184,7 @@ nav {
 /* Too narrow for a title: the favicon alone, shrinking with the tile. */
 @container (max-width: 76px) {
   .pin-main { justify-content: center; padding: 6px 2px; }
-  .pin-title, .pin .act, .pin.editing .tile { display: none; }
+  .pin-title, .pin.editing .tile { display: none; }
   .tile.big { flex: 0 1 28px; min-width: 0; height: auto; aspect-ratio: 1; }
   .pin .badge, .pin .badge.dot { left: auto; right: 1px; top: 1px; }
 }
@@ -416,16 +401,14 @@ nav {
 .row.drop-parent { background: var(--hover); }
 .ttitle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Hover actions. A group row keeps a slot for them. */
+/* Hover actions. */
 .acts {
   flex: none;
   display: flex;
   align-items: center;
-  width: 48px;
+  width: 24px;
   height: 24px;
 }
-.group .acts { width: 24px; }
-.act[aria-expanded="true"] { opacity: 1; background: var(--hover); }
 .menu {
   position: fixed;
   z-index: 10;
@@ -470,7 +453,7 @@ nav {
 }
 .tab.current .acts { background: linear-gradient(to right, transparent, var(--card) 12px); }
 .tab.selected .acts { background: linear-gradient(to right, transparent, var(--sel) 12px); }
-.tab:hover .acts, .tab:focus-within .acts, .tab .acts:has([aria-expanded="true"]) { opacity: 1; pointer-events: auto; }
+.tab:hover .acts, .tab:focus-within .acts { opacity: 1; pointer-events: auto; }
 .tab.editing .acts, .tab.dragging .acts { display: none; }
 .act {
   display: flex;
@@ -486,7 +469,7 @@ nav {
   opacity: 0;
 }
 .act:hover { background: var(--hover); }
-.row:hover .act, .row:focus-within .act, .pin:hover .act, .pin:focus-within .act { opacity: 1; }
+.row:hover .act, .row:focus-within .act { opacity: 1; }
 .meta {
   flex: none;
   padding: 0 7px 0 2px;

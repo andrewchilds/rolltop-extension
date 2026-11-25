@@ -6,7 +6,6 @@ const SVG = 'http://www.w3.org/2000/svg';
 const ICONS = {
   chevron: { size: 11, box: 12, width: 1.5, paths: ['M4.5 2.5L8 6l-3.5 3.5'] },
   close: { size: 12, box: 12, width: 1.5, paths: ['M3 3l6 6M9 3l-6 6'] },
-  more: { size: 14, box: 16, width: 2.2, paths: ['M3.5 8h.01M8 8h.01M12.5 8h.01'] },
 };
 
 function icon(name, { filled = false, cls = '' } = {}) {
@@ -59,8 +58,8 @@ function tile(item, big) {
   return node;
 }
 
-const actBtn = (act, label, data, child, extra = {}) =>
-  el('button', { type: 'button', class: 'act', 'aria-label': label, title: label, data: { act, ...data }, ...extra }, child);
+const actBtn = (act, label, data, child) =>
+  el('button', { type: 'button', class: 'act', 'aria-label': label, title: label, data: { act, ...data } }, child);
 
 function pinNode(p) {
   const renaming = editingTab === p.tabId;
@@ -79,7 +78,6 @@ function pinNode(p) {
         'aria-current': p.current ? 'page' : null, data: { act: 'activate', tab: p.tabId },
       }, tile(p, true), el('span', { class: 'pin-title' }, p.title)),
     p.badge == null ? null : el('span', { class: 'badge' + (p.badge ? '' : ' dot'), 'aria-hidden': 'true' }, p.badge),
-    renaming ? null : actBtn('tabMenu', 'Tab actions', { tab: p.tabId, fav: '1' }, icon('more'), { 'aria-haspopup': 'menu' }),
   );
 }
 
@@ -111,9 +109,6 @@ function groupNode(r) {
     draggable: fixed || busy ? null : 'true',
   },
     el('div', { class: 'row-main', title: busy ? null : r.name }, ...parts),
-    el('div', { class: 'acts' },
-      fixed ? null : actBtn('groupMenu', 'Group actions', { group: r.id }, icon('more'), { 'aria-haspopup': 'menu' }),
-    ),
   );
 }
 
@@ -136,7 +131,6 @@ function tabNode(r) {
     r.idleLabel ? el('span', { class: 'meta' }, r.idleLabel) : null,
     // Laid over the end of the title while the row is hovered or focused.
     el('div', { class: 'acts' },
-      actBtn('tabMenu', 'Tab actions', { tab: r.tabId }, icon('more'), { 'aria-haspopup': 'menu' }),
       actBtn('closeTab', 'Close tab', { tab: r.tabId }, icon('close')),
     ),
   );
@@ -460,60 +454,31 @@ function searchArchive() {
   if (query.trim()) send('search', { query });
 }
 
-// ---- action menus ----------------------------------------------------------
-// The ellipsis on a group row, a tab row or a pinned tile opens a small menu
-// of that row's actions. A group's matches its right-click menu.
+// ---- workspace menu --------------------------------------------------------
+// The footer's workspace button opens a small menu. Rows have no menu of
+// their own here: theirs is the browser's (see context menus below).
 
 let menu = null; // the menu element, made on first use
 let menuFor = null; // the button it is open for
 
-function menuItems(button) {
-  const { act, group, tab, fav } = button.dataset;
-  const others = snap.spaces.filter((s) => s.id !== here.id);
-  if (act === 'spaceMenu') {
-    const at = snap.spaces.indexOf(here);
-    const next = snap.spaces[at + 1] || snap.spaces[at - 1];
-    const item = (name, text, ws) => el('button', { type: 'button', role: 'menuitem', data: { act: name, ws } }, text);
-    return ['Workspaces', [
-      ...snap.spaces.map((s) => el('button', {
-        type: 'button', role: 'menuitemradio', 'aria-checked': String(s === here), data: { act: 'switchWorkspace', ws: s.id },
-      }, s.name)),
-      el('hr'),
-      item('newWorkspace', 'New workspace'),
-      item('renameWorkspace', 'Rename', here.id),
-      // Nothing is closed: its tabs, groups and archive join the next workspace.
-      next ? item('deleteWorkspace', `Merge into ${next.name}`, here.id) : null,
-    ]];
-  }
-  const moves = (name, data) => others.map((s) => el('button', {
-    type: 'button', role: 'menuitem', data: { act: name, ws: s.id, ...data },
-  }, `Move to ${s.name}`));
-  if (group) {
-    const g = snap.groups[group];
-    if (!g) return null;
-    const item = (act, text) => el('button', { type: 'button', role: 'menuitem', data: { act, group: g.id } }, text);
-    return ['Group actions', [
-      item('renameGroup', 'Rename'),
-      // Only a top-level group can be pinned; what is nested in it goes with it.
-      g.parentId && snap.groups[g.parentId] ? null : item('pinGroup', g.pinned ? 'Unpin group' : 'Pin group'),
-      item('toggleGroup', g.collapsed ? 'Expand' : 'Collapse'),
-      item('archiveGroup', 'Archive group'),
-      ...moves('moveGroupWs', { group: g.id }),
-    ]];
-  }
-  const item = (act, text) => el('button', { type: 'button', role: 'menuitem', data: { act, tab } }, text);
-  return ['Tab actions', [
-    selected.size > 1 && selected.has(Number(tab)) ? item('groupTabs', `Group ${selected.size} tabs`) : null,
-    fav ? item('unpinTab', 'Remove from Favorites') : item('pinTab', 'Add to Favorites'),
-    item('renameTab', 'Rename'),
-    item('closeTab', 'Close tab'),
-    ...moves('moveTabWs', { tab }),
+function menuItems() {
+  const at = snap.spaces.indexOf(here);
+  const next = snap.spaces[at + 1] || snap.spaces[at - 1];
+  const item = (name, text, ws) => el('button', { type: 'button', role: 'menuitem', data: { act: name, ws } }, text);
+  return ['Workspaces', [
+    ...snap.spaces.map((s) => el('button', {
+      type: 'button', role: 'menuitemradio', 'aria-checked': String(s === here), data: { act: 'switchWorkspace', ws: s.id },
+    }, s.name)),
+    el('hr'),
+    item('newWorkspace', 'New workspace'),
+    item('renameWorkspace', 'Rename', here.id),
+    // Nothing is closed: its tabs, groups and archive join the next workspace.
+    next ? item('deleteWorkspace', `Merge into ${next.name}`, here.id) : null,
   ]];
 }
 
 function showMenu(button) {
-  const made = menuItems(button);
-  if (!made) return;
+  const made = menuItems();
   if (!menu) {
     menu = el('div', { class: 'menu', role: 'menu' });
     document.body.append(menu);
@@ -563,7 +528,7 @@ document.addEventListener('click', (event) => {
   // Any click closes the open menu; one on its own button does only that.
   const reopening = target && target === menuFor;
   hideMenu();
-  // A group's row, outside its arrow and its menu: selected like a tab's.
+  // A group's row, outside its arrow: selected like a tab's.
   const groupRow = !target && snap && !event.target.closest('input')
     ? event.target.closest('#list .row.group[data-ctx-group] .row-main') : null;
   if (groupRow) {
@@ -581,7 +546,7 @@ document.addEventListener('click', (event) => {
   const { act, tab, group, archive, ws } = target.dataset;
   const tabId = tab ? Number(tab) : undefined;
   switch (act) {
-    case 'groupMenu': case 'tabMenu': case 'spaceMenu': showMenu(target); return;
+    case 'spaceMenu': showMenu(target); return;
     case 'switchWorkspace':
       if (ws !== here.id) send('switchWorkspace', { wsId: ws });
       break;
@@ -589,18 +554,6 @@ document.addEventListener('click', (event) => {
     case 'newWorkspace': clearSearch(); send('newWorkspace'); break;
     case 'renameWorkspace': editingWs = ws; break;
     case 'deleteWorkspace': send('deleteWorkspace', { wsId: ws }); break;
-    case 'moveTabWs': send('moveTabToWorkspace', { tabId, wsId: ws }); break;
-    case 'moveGroupWs': send('moveGroupToWorkspace', { groupId: group, wsId: ws }); break;
-    case 'renameGroup':
-      if (!snap.groups[group]) return;
-      editing = group;
-      editingTab = null;
-      break;
-    case 'renameTab':
-      if (!snap.tabs.some((t) => t.id === tabId)) return;
-      editing = null;
-      editingTab = tabId;
-      break;
     case 'activate':
       if (target.closest('#list') && (event.metaKey || event.ctrlKey || event.shiftKey)) {
         pick(selected, listed.map((r) => r.tabId), tabId, event.shiftKey, anchor ?? listed.find((r) => r.current)?.tabId);
@@ -610,20 +563,15 @@ document.addEventListener('click', (event) => {
       clearSearch();
       send('activate', { tabId });
       break;
-    case 'groupTabs': groupSelected(); return;
     case 'closeTab': send('closeTab', { tabId }); break;
-    case 'pinTab': send('pinTab', { tabId, pinned: true }); break;
-    case 'unpinTab': send('pinTab', { tabId, pinned: false }); break;
     case 'toggleGroup':
       // Shown at once; the background's next snapshot confirms it.
       if (snap.groups[group]) snap.groups[group].collapsed = !snap.groups[group].collapsed;
       send('toggleGroup', { groupId: group });
       break;
-    case 'pinGroup': send('pinGroup', { groupId: group }); break;
     case 'toggleOlder':
       if (!older.delete(group)) older.add(group);
       break;
-    case 'archiveGroup': send('archiveGroup', { groupId: group }); break;
     case 'showGroup': clearSearch(); send('showGroup', { groupId: group }); break;
     case 'reopenGroup': clearSearch(); send('reopenGroup', { groupId: group }); break;
     case 'reopenTab': clearSearch(); send('reopenTab', { archiveId: archive }); break;
@@ -982,7 +930,7 @@ document.addEventListener('dragend', () => {
 // Rows open Firefox's native menu: its own tab menu plus our items on a tab,
 // our items alone on a group. The background handles the clicks.
 
-const GROUP_ITEMS = [MENU.rename, MENU.pinGroup, MENU.toggleGroup, MENU.archiveGroup];
+const GROUP_ITEMS = [MENU.rename, MENU.pinGroup, MENU.toggleGroup, MENU.archiveGroup, MENU.groupWs];
 
 document.addEventListener('contextmenu', (event) => {
   if (event.target.closest('input')) {
@@ -1014,6 +962,7 @@ browser.menus.onShown.addListener(() => {
     const count = menuTarget.tabIds.length;
     if (!count) return;
     browser.menus.update(MENU.groupTabs, { visible: true, title: `Group ${count} tabs` });
+    browser.menus.update(MENU.moveNew, { visible: false });
     browser.menus.refresh();
     return;
   }
@@ -1025,6 +974,7 @@ browser.menus.onShown.addListener(() => {
   browser.menus.update(MENU.pinGroup, { visible: top, title: g && g.pinned ? 'Unpin group' : 'Pin group' });
   browser.menus.update(MENU.toggleGroup, { visible, title: g && g.collapsed ? 'Expand' : 'Collapse' });
   browser.menus.update(MENU.archiveGroup, { visible });
+  browser.menus.update(MENU.groupWs, { visible: visible && snap.spaces.length > 1 });
   browser.menus.refresh();
 });
 browser.menus.onHidden.addListener(() => {
@@ -1033,7 +983,10 @@ browser.menus.onHidden.addListener(() => {
   if (!menuTarget.groupId && !menuTarget.tabId) {
     GROUP_ITEMS.forEach((id) => browser.menus.update(id, { visible: true }));
   }
-  if (menuTarget.tabId && menuTarget.tabIds.length) browser.menus.update(MENU.groupTabs, { visible: false });
+  if (menuTarget.tabId && menuTarget.tabIds.length) {
+    browser.menus.update(MENU.groupTabs, { visible: false });
+    browser.menus.update(MENU.moveNew, { visible: true });
+  }
   menuTarget = null;
 });
 
@@ -1072,6 +1025,11 @@ function connect() {
       if (!snap) return;
       clearSearch();
       editingWs = msg.wsId; // its snapshot may only arrive next
+    } else if (msg.type === 'editTab') {
+      if (!snap || !snap.tabs.some((t) => t.id === msg.tabId)) return;
+      clearSelection();
+      editing = null;
+      editingTab = msg.tabId;
     } else if (msg.type === 'editGroup') {
       clearSearch();
       editingTab = null;

@@ -11,14 +11,18 @@ export const PIN_MAX = 6; // pinned tiles in one row
 export const MENU = {
   archiveTab: 'rolltop-tab-archive',
   groupTabs: 'rolltop-tab-group',
-  move: 'rolltop-move',
+  renameTab: 'rolltop-tab-rename',
   moveNew: 'rolltop-move-new',
-  moveSep: 'rolltop-move-sep',
+  move: 'rolltop-move',
   moveTo: 'rolltop-move:', // + group id
+  tabWs: 'rolltop-tab-ws',
+  tabWsTo: 'rolltop-tab-ws:', // + workspace id
   rename: 'rolltop-group-rename',
   pinGroup: 'rolltop-group-pin',
   toggleGroup: 'rolltop-group-toggle',
   archiveGroup: 'rolltop-group-archive',
+  groupWs: 'rolltop-group-ws',
+  groupWsTo: 'rolltop-group-ws:', // + workspace id
 };
 
 export function idleDays(tab, now) {

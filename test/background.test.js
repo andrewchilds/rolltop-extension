@@ -574,6 +574,65 @@ test('menu clicks on a tab row: archive, move to a group, move to a new group', 
   assert.equal(bg.state.archive[0].url, 'https://other.org/');
 });
 
+test('a tab moved to a new group from the menu: the group takes the tab\'s place', async () => {
+  const { bg, browser } = await boot([
+    { id: 1, url: 'https://a.com/1' },
+    { id: 2, url: 'https://a.com/2' },
+    { id: 3, url: 'https://a.com/3' },
+    { id: 4, url: 'https://b.com/' },
+    { id: 5, url: 'https://c.com/' },
+  ]);
+  sidebarPort(browser);
+  const [a, b] = [1, 4].map((id) => bg.assign.get(id).groupId);
+  const listed = async () => {
+    const snap = await bg.snapshot();
+    const rows = buildView({ tabs: snap.tabs, groups: snap.spaces[0].groups, auto: false, query: '', now: NOW }).rows;
+    return rows.filter((r) => r.kind !== 'section').map((r) => (r.kind === 'group' ? r.id : r.tabId));
+  };
+  const c = bg.assign.get(5).groupId;
+
+  await bg.menuClick('rolltop-move-new', 2);
+  const made = groupOf(bg, 2);
+  assert.equal(made.parentId, a);
+  assert.deepEqual(await listed(), [a, 1, made.id, 2, 3, b, 4, c, 5]);
+
+  // Nested as deep as groups go, the new group follows the tab's group.
+  await bg.handle({ type: 'moveGroup', groupId: b, targetId: made.id, where: 'into' });
+  await bg.handle({ type: 'moveTab', tabId: 5, groupId: b });
+  await bg.handle({ type: 'moveTab', tabId: 3, groupId: made.id, nearGroupId: b, after: true });
+  assert.deepEqual(await listed(), [a, 1, made.id, 2, b, 4, 5, 3]);
+  await bg.menuClick('rolltop-move-new', 4);
+  const deep = groupOf(bg, 4);
+  assert.equal(deep.parentId, made.id);
+  assert.deepEqual(await listed(), [a, 1, made.id, 2, b, 5, deep.id, 4, 3]);
+});
+
+test('menu clicks rename a tab in the sidebar and move tabs and groups to another workspace', async () => {
+  const { bg, browser } = await boot([
+    { id: 1, url: 'https://a.com/', active: true },
+    { id: 2, url: 'https://b.com/' },
+    { id: 3, url: 'https://c.com/' },
+  ]);
+  const port = sidebarPort(browser);
+  assert.deepEqual(bg.workspaceTargets(1), []);
+  await bg.handle({ type: 'newWorkspace', windowId: 1, name: 'Side project' });
+  await bg.handle({ type: 'switchWorkspace', windowId: 1, wsId: 'w1' });
+  assert.deepEqual(bg.workspaceTargets(1), [{ id: 'w2', title: 'Side project' }]);
+
+  port.send({ type: 'menuTarget', tabId: 2 });
+  await bg.menuClick('rolltop-tab-rename', 2);
+  assert.deepEqual(port.received.filter((m) => m.type === 'editTab'), [{ type: 'editTab', tabId: 2 }]);
+
+  await bg.menuClick('rolltop-tab-ws:w2', 2);
+  assert.equal(bg.workspaceOf(2), 'w2');
+
+  port.send({ type: 'menuTarget', groupId: bg.assign.get(3).groupId });
+  assert.deepEqual(bg.workspaceTargets(), [{ id: 'w2', title: 'Side project' }]);
+  await bg.menuClick('rolltop-group-ws:w2');
+  assert.equal(bg.workspaceOf(3), 'w2');
+  assert.equal(bg.workspaceOf(1), 'w1');
+});
+
 test('several tabs are grouped together, from the menu or from the sidebar, and the group is named next', async () => {
   const { bg, browser } = await boot([
     { id: 1, url: 'https://example.com/a', title: 'A' },

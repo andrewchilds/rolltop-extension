@@ -25,24 +25,39 @@ const item = (id, title, contexts, extra = {}) =>
   browser.menus.create({ id, title, contexts, ...sidebarOnly, ...extra });
 
 item(MENU.archiveTab, 'Archive tab', ['tab']);
-// Shown by the sidebar when the row is one of several selected.
+item(MENU.renameTab, 'Rename…', ['tab']);
+// Shown by the sidebar when the row is one of several selected, in place of
+// "Move to new group".
 item(MENU.groupTabs, 'Group tabs', ['tab'], { visible: false });
+item(MENU.moveNew, 'Move to new group', ['tab']);
 item(MENU.move, 'Move to group', ['tab']);
-item(MENU.moveNew, 'New group', ['tab'], { parentId: MENU.move });
-item(MENU.moveSep, undefined, ['tab'], { parentId: MENU.move, type: 'separator' });
+item(MENU.tabWs, 'Move to workspace', ['tab']);
 item(MENU.rename, 'Rename…', ['all']);
 item(MENU.pinGroup, 'Pin group', ['all']);
 item(MENU.toggleGroup, 'Collapse', ['all']);
 item(MENU.archiveGroup, 'Archive group', ['all']);
+item(MENU.groupWs, 'Move to workspace', ['all']);
 
-// The "Move to group" submenu lists the current groups, rebuilt on each open.
-let moveItems = [];
+// The "Move to" submenus list the current groups and the other workspaces,
+// rebuilt on each open. One with nothing to list is hidden; the sidebar hides
+// a group's when its menu is not on a group.
+let listed = [];
 browser.menus.onShown.addListener((info, tab) => {
-  if (!tab || !info.menuIds.includes(MENU.move)) return;
-  moveItems.forEach((id) => browser.menus.remove(id).catch(() => {}));
-  const targets = background.moveTargets(tab.id);
-  moveItems = targets.map((t) => item(MENU.moveTo + t.id, t.title.replace(/&/g, '&&'), ['tab'], { parentId: MENU.move }));
-  browser.menus.update(MENU.moveSep, { visible: targets.length > 0 });
+  const onTab = !!tab && info.menuIds.includes(MENU.move);
+  if (!onTab && !info.menuIds.includes(MENU.groupWs)) return;
+  listed.forEach((id) => browser.menus.remove(id).catch(() => {}));
+  const under = (parentId, prefix, targets, contexts) => targets.map(
+    (t) => item(prefix + t.id, t.title.replace(/&/g, '&&'), contexts, { parentId }),
+  );
+  if (onTab) {
+    const groups = background.moveTargets(tab.id);
+    const spaces = background.workspaceTargets(tab.id);
+    listed = [...under(MENU.move, MENU.moveTo, groups, ['tab']), ...under(MENU.tabWs, MENU.tabWsTo, spaces, ['tab'])];
+    browser.menus.update(MENU.move, { visible: groups.length > 0 });
+    browser.menus.update(MENU.tabWs, { visible: spaces.length > 0 });
+  } else {
+    listed = under(MENU.groupWs, MENU.groupWsTo, background.workspaceTargets(), ['all']);
+  }
   browser.menus.refresh();
 });
 
