@@ -1122,23 +1122,77 @@ export function createBackground({
 
   const exportBackup = () => backupOf(doc, now());
 
-  // Replaces the document with a backup's. No tab is closed or opened: open
-  // tabs take their records in the backup, tabs it does not know get new ones,
-  // and its tabs that are not open go to the archive, where they can be
-  // reopened. The document being replaced is kept so this can be undone.
+  // Replaces the document with a backup's. No tab is closed: open tabs take
+  // their records in the backup and tabs it does not know get new ones. Its
+  // favorites and the tabs in its pinned groups that are not open are opened
+  // again; its other tabs that are not open go to the archive, where they can
+  // be reopened. The document being replaced is kept so this can be undone.
   async function restoreBackup(data) {
     const next = readBackup(data, newId);
     await flush();
     await browser.storage.local.set({ [SNAP_BEFORE_RESTORE]: backupOf(doc, now()) });
     Object.assign(doc, next);
+    const kept = spaces().flatMap((s) => s.tabs
+      .filter((r) => r.favorite || (r.groupId && isHardPinned(s.groups, r.groupId)))
+      .map((r) => r.uid));
     const tabs = await browser.tabs.query({});
     await reconcile(tabs, false);
+    const reopened = await reopenShelved(kept, windowsOf(tabs));
     await arrangeAll();
     gc();
     push();
     await flush();
     tabs.forEach(consider);
-    return backupSummary(data);
+    return { ...backupSummary(data), reopened };
+  }
+
+  // Opens again the tabs with these uids that reconcile archived, each in its
+  // own workspace: in a window showing it, else hidden in the first window
+  // (arrange hides it). Returns how many were opened. Like an import, it holds
+  // off gc: until a tab takes its record back, nothing is filed in its group.
+  async function reopenShelved(uids, windows) {
+    if (!windows.length) return 0;
+    let count = 0;
+    importing += 1;
+    try {
+      for (const uid of uids) {
+        if (await reopenOne(uid, windows)) count += 1;
+      }
+    } finally {
+      importing -= 1;
+    }
+    return count;
+  }
+
+  async function reopenOne(uid, windows) {
+    if (open.has(uid)) return false;
+    const back = takeArchived(uid);
+    if (!back) return false;
+    const { home, a } = back;
+    const windowId = windows.find((w) => activeOf(w) === home.id) ?? windows[0];
+    let tab;
+    try {
+      // Unloaded, like an import, except a favorite: a pinned tab cannot be.
+      tab = await browser.tabs.create(a.favorite
+        ? { url: a.url, windowId, pinned: true, active: false }
+        : { url: a.url, windowId, active: false, discarded: true, ...(a.title ? { title: a.title } : {}) });
+    } catch {
+      doc.archives[home.id] = [a, ...archiveOf(home.id)];
+      return false;
+    }
+    track(tab);
+    const e = byTab.get(tab.id);
+    if (!e) return false;
+    if (e.ws !== home.id) {
+      space(e.ws).tabs = space(e.ws).tabs.filter((r) => r !== e.rec);
+      home.tabs.push(e.rec);
+      e.ws = home.id;
+    }
+    open.delete(e.rec.uid);
+    revive(e.rec, a, home);
+    open.set(e.rec.uid, tab.id);
+    stamp(tab.id, e.rec.uid);
+    return true;
   }
 
   async function listSnapshots() {

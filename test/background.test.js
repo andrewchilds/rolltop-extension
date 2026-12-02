@@ -1619,7 +1619,7 @@ test('a backup restores every workspace without closing or opening a tab', async
   await bg.runClassify();
 
   const result = await bg.restoreBackup(backup);
-  assert.deepEqual(result, { at: NOW, workspaces: 2, tabs: 4 });
+  assert.deepEqual(result, { at: NOW, workspaces: 2, tabs: 4, reopened: 0 });
   assert.deepEqual(bg.doc.meta.order, ['w1', 'w2']);
   assert.deepEqual([1, 2, 100].map((id) => bg.workspaceOf(id)), ['w1', 'w1', 'w2']);
   assert.equal(bg.assign.get(2).groupId, filed);
@@ -1631,6 +1631,34 @@ test('a backup restores every workspace without closing or opening a tab', async
   assert.equal(browser._storage['ws:w2'].name, 'Side project');
 
   await assert.rejects(bg.restoreBackup({ format: 'rolltop-workspace', version: 1 }), /not a Rolltop backup/);
+});
+
+test('a restore reopens the favorites and pinned groups\' tabs that are not open', async () => {
+  const { bg, browser } = await boot([
+    { id: 1, url: 'https://fav.example/', pinned: true },
+    { id: 2, url: 'https://a.com/', active: true },
+    { id: 3, url: 'https://b.com/' },
+    { id: 4, url: 'https://c.com/' },
+  ]);
+  await bg.handle({ type: 'layoutPins', windowId: 1, rows: [[1]] });
+  const g = await bg.handle({ type: 'groupTabs', tabIds: [2] });
+  await bg.handle({ type: 'pinGroup', groupId: g });
+  const backup = JSON.parse(JSON.stringify(bg.exportBackup()));
+
+  for (const tabId of [1, 2, 3]) await bg.handle({ type: 'closeTab', tabId });
+  await tick();
+  const result = await bg.restoreBackup(backup);
+  await tick();
+  assert.equal(result.reopened, 2);
+
+  const snap = await bg.snapshot();
+  const byUrl = (url) => snap.tabs.find((t) => t.url === url);
+  assert.deepEqual([byUrl('https://fav.example/').pinned, byUrl('https://fav.example/').pinRow], [true, 0]);
+  assert.equal(byUrl('https://a.com/').groupId, g);
+  assert.equal(byUrl('https://b.com/'), undefined);
+  assert.deepEqual(bg.searchArchive('b.com').map((a) => a.url), ['https://b.com/']);
+  assert.deepEqual(bg.searchArchive('a.com'), []);
+  assert.equal(browser._tabs.find((t) => t.url === 'https://fav.example/').pinned, true);
 });
 
 test('one snapshot is kept per day of use, the last seven of them', async () => {

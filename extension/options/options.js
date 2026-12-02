@@ -190,7 +190,7 @@ $('restore').addEventListener('click', async () => {
     const r = await browser.runtime.sendMessage(data ? { type: 'restoreBackup', data } : { type: 'restoreSnapshot', key });
     backupFile = null;
     $('backupFile').value = '';
-    tell(`Restored ${holds(r)}.`);
+    tell(`Restored ${holds(r)}${r.reopened ? `, reopening ${count(r.reopened, 'tab')}` : ''}.`);
   } catch (e) {
     tell(failure(e));
   }
